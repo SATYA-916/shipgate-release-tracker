@@ -11,10 +11,10 @@ ShipGate is a full-stack **MERN** engineering control plane (`MongoDB`, `Express
 
 ```mermaid
 flowchart LR
-    U[Engineer Browser] -->|HTTPS| V[Vercel CDN: React 18 + Vite UI]
-    V -->|REST JSON + CORS| R[Render Web Service: Express API]
-    R -->|Mongoose ODM| M[(MongoDB / In-Memory MongoDB)]
-    R -->|Virtuals & Aggregation| S[Readiness Score & Incident Counts]
+    U["Engineer Browser"] -->|HTTPS| V["Vercel CDN: React 18 + Vite UI"]
+    V -->|REST JSON + CORS| R["Render Web Service: Express API"]
+    R -->|Mongoose ODM| M[("MongoDB / In-Memory MongoDB")]
+    R -->|Virtuals & Aggregation| S["Readiness Score & Incident Counts"]
 ```
 
 ## Release Gate & Incident Lifecycle
@@ -22,10 +22,10 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> Draft
-    Draft --> In_Review: Add Checklist & Rollback Plan
-    In_Review --> Ready: All Checks Verified (100%)
-    In_Review --> Halted: Linked SEV-1 / SEV-2 Incident
-    Halted --> In_Review: Incident Mitigated / Resolved
+    Draft --> In_Review: Add Checklist and Rollback Plan
+    In_Review --> Ready: All Checks Verified
+    In_Review --> Halted: Linked SEV-1 or SEV-2 Incident
+    Halted --> In_Review: Incident Resolved
     Ready --> Shipped: Deployment Promoted
     Shipped --> [*]
 ```
