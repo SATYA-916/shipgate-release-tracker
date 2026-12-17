@@ -5,6 +5,7 @@ import SummaryStrip from './components/SummaryStrip';
 import ReleaseList from './components/ReleaseList';
 import ReleaseInspector from './components/ReleaseInspector';
 import IncidentList from './components/IncidentList';
+import EnvironmentMatrix from './components/EnvironmentMatrix';
 import ReleaseModal from './components/ReleaseModal';
 import IncidentModal from './components/IncidentModal';
 
@@ -12,6 +13,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('releases');
   const [health, setHealth] = useState(null);
   const [summary, setSummary] = useState(null);
+  const [matrix, setMatrix] = useState([]);
   const [releases, setReleases] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [selectedRelease, setSelectedRelease] = useState(null);
@@ -43,9 +45,10 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const [healthData, summaryData, releaseData, incidentData] = await Promise.all([
+      const [healthData, summaryData, matrixData, releaseData, incidentData] = await Promise.all([
         api.getHealth().catch(() => null),
         api.getSummary(),
+        api.getMatrix().catch(() => []),
         api.listReleases({
           environment: envFilter,
           status: statusFilter,
@@ -56,6 +59,7 @@ export default function App() {
 
       if (healthData) setHealth(healthData);
       setSummary(summaryData);
+      setMatrix(matrixData);
       setReleases(releaseData);
       setIncidents(incidentData);
 
@@ -78,6 +82,7 @@ export default function App() {
 
   async function handleSelectRelease(id) {
     setSelectedId(id);
+    setActiveTab('releases');
     await loadSelectedRelease(id);
   }
 
@@ -87,8 +92,8 @@ export default function App() {
     await refreshAll();
   }
 
-  async function handleStatusChange(id, status) {
-    await api.updateRelease(id, { status });
+  async function handlePromote(id, targetStatus) {
+    await api.promoteRelease(id, { targetStatus });
     await refreshAll();
   }
 
@@ -149,7 +154,7 @@ export default function App() {
                   {dbOnline ? 'MongoDB Connected' : 'Connecting API...'}
                 </span>
               </h1>
-              <p>Release readiness control plane, rollback runbooks &amp; incident triage</p>
+              <p>Release gate policy engine, staging-vs-production matrix &amp; incident triage</p>
             </div>
           </div>
 
@@ -175,6 +180,30 @@ export default function App() {
       <div className="app-shell">
         <SummaryStrip summary={summary} />
 
+        {summary?.categoryBreakdown?.length > 0 && (
+          <div className="panel" style={{ marginBottom: '18px' }}>
+            <div className="panel-header">
+              <h2>Gate Readiness by Engineering Category</h2>
+            </div>
+            <div style={{ padding: '14px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
+              {summary.categoryBreakdown.map((row) => {
+                const pct = row.total ? Math.round((row.completed / row.total) * 100) : 0;
+                return (
+                  <div key={row.category}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', fontWeight: 600 }}>
+                      <span>{row.category}</span>
+                      <span className="mono-tag">{row.completed}/{row.total}</span>
+                    </div>
+                    <div className="progress-bar" style={{ marginTop: '6px' }}>
+                      <div className="progress-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="alert-banner" role="alert">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
@@ -195,7 +224,16 @@ export default function App() {
               className={`tab ${activeTab === 'releases' ? 'active' : ''}`}
               onClick={() => setActiveTab('releases')}
             >
-              Releases ({releases.length})
+              Release Gates ({releases.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'matrix'}
+              className={`tab ${activeTab === 'matrix' ? 'active' : ''}`}
+              onClick={() => setActiveTab('matrix')}
+            >
+              Staging vs Prod Matrix ({matrix.length})
             </button>
             <button
               type="button"
@@ -204,7 +242,7 @@ export default function App() {
               className={`tab ${activeTab === 'incidents' ? 'active' : ''}`}
               onClick={() => setActiveTab('incidents')}
             >
-              Incidents ({incidents.length})
+              Incident Triage ({incidents.length})
             </button>
           </div>
 
@@ -246,7 +284,7 @@ export default function App() {
           </div>
         </div>
 
-        {activeTab === 'releases' ? (
+        {activeTab === 'releases' && (
           <div className="workspace-grid">
             <ReleaseList
               releases={releases}
@@ -256,14 +294,20 @@ export default function App() {
             />
             <ReleaseInspector
               release={selectedRelease}
-              onStatusChange={handleStatusChange}
+              onPromote={handlePromote}
               onToggleCheck={handleToggleCheck}
               onAddCheck={handleAddCheck}
               onDeleteCheck={handleDeleteCheck}
               onDeleteRelease={handleDeleteRelease}
             />
           </div>
-        ) : (
+        )}
+
+        {activeTab === 'matrix' && (
+          <EnvironmentMatrix matrix={matrix} onSelectRelease={handleSelectRelease} />
+        )}
+
+        {activeTab === 'incidents' && (
           <IncidentList
             incidents={incidents}
             loading={loading}

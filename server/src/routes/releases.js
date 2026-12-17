@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Release from '../models/Release.js';
 import Incident from '../models/Incident.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { evaluateReleaseGate } from '../services/gateEvaluator.js';
 
 const router = Router();
 
@@ -14,7 +15,7 @@ function assertValidId(id, label = 'release') {
 
 /**
  * GET /api/releases/summary
- * Returns aggregate release readiness metrics and active incident count.
+ * Returns aggregate release readiness metrics, category breakdown, and active incident count.
  */
 router.get(
   '/summary',
@@ -38,6 +39,17 @@ router.get(
         )
       : 0;
 
+    const categoryTotals = {};
+    for (const rel of releases) {
+      for (const item of rel.checklist || []) {
+        if (!categoryTotals[item.category]) {
+          categoryTotals[item.category] = { category: item.category, total: 0, completed: 0 };
+        }
+        categoryTotals[item.category].total += 1;
+        if (item.completed) categoryTotals[item.category].completed += 1;
+      }
+    }
+
     res.json({
       totalReleases,
       readyToShip,
@@ -45,7 +57,44 @@ router.get(
       shipped,
       averageReadiness,
       activeIncidents,
+      categoryBreakdown: Object.values(categoryTotals),
     });
+  })
+);
+
+/**
+ * GET /api/releases/matrix
+ * Returns a Service x Environment (staging vs production) comparison matrix.
+ */
+router.get(
+  '/matrix',
+  asyncHandler(async (_req, res) => {
+    const releases = await Release.find().sort({ updatedAt: -1 });
+    const services = new Map();
+
+    for (const rel of releases) {
+      const obj = rel.toJSON();
+      if (!services.has(obj.serviceName)) {
+        services.set(obj.serviceName, {
+          serviceName: obj.serviceName,
+          staging: null,
+          production: null,
+        });
+      }
+      const entry = services.get(obj.serviceName);
+      if (!entry[obj.environment]) {
+        entry[obj.environment] = {
+          _id: obj._id,
+          version: obj.version,
+          status: obj.status,
+          readinessScore: obj.readinessScore,
+          owner: obj.owner,
+          commitSha: obj.commitSha,
+        };
+      }
+    }
+
+    res.json(Array.from(services.values()));
   })
 );
 
@@ -95,7 +144,7 @@ router.get(
 
 /**
  * GET /api/releases/:id
- * Fetch a single release along with its linked incidents.
+ * Fetch a single release along with its linked incidents and automated gate evaluation.
  */
 router.get(
   '/:id',
@@ -107,16 +156,19 @@ router.get(
     }
 
     const incidents = await Incident.find({ releaseId: release._id }).sort({ createdAt: -1 });
+    const gateEvaluation = evaluateReleaseGate(release, incidents);
+
     res.json({
       ...release.toJSON(),
       incidents,
+      gateEvaluation,
     });
   })
 );
 
 /**
  * POST /api/releases
- * Create a new release with optional initial checklist items.
+ * Create a new release with initial audit trail entry.
  */
 router.post(
   '/',
@@ -149,9 +201,65 @@ router.post(
       rollbackPlan,
       commitSha,
       checklist: Array.isArray(checklist) ? checklist : [],
+      auditLog: [
+        {
+          actor: owner || 'Engineer',
+          action: 'RELEASE_CREATED',
+          detail: `Initialized ${serviceName} ${version} (${environment || 'staging'})`,
+        },
+      ],
     });
 
     res.status(201).json(release.toJSON());
+  })
+);
+
+/**
+ * POST /api/releases/:id/promote
+ * Enforce release gate policies before promoting a release to ready or shipped.
+ */
+router.post(
+  '/:id/promote',
+  asyncHandler(async (req, res) => {
+    assertValidId(req.params.id);
+    const { targetStatus, actor, overrideReason } = req.body;
+    if (!['in_review', 'ready', 'shipped', 'halted'].includes(targetStatus)) {
+      throw new AppError('targetStatus must be in_review, ready, shipped, or halted', 400);
+    }
+
+    const release = await Release.findById(req.params.id);
+    if (!release) {
+      throw new AppError('Release not found', 404);
+    }
+
+    const incidents = await Incident.find({ releaseId: release._id });
+    const gateEvaluation = evaluateReleaseGate(release, incidents);
+
+    const requiresStrictGate = targetStatus === 'ready' || targetStatus === 'shipped';
+    if (requiresStrictGate && !gateEvaluation.canPromote && !overrideReason?.trim()) {
+      return res.status(409).json({
+        error: `Gate policy blocked promotion to ${targetStatus}: ${gateEvaluation.blockerCount} blocking check(s) failed`,
+        gateEvaluation,
+      });
+    }
+
+    const previous = release.status;
+    release.status = targetStatus;
+    release.auditLog.unshift({
+      actor: actor || release.owner,
+      action: overrideReason?.trim() ? 'GATE_OVERRIDE' : 'GATE_PROMOTED',
+      detail: overrideReason?.trim()
+        ? `${previous} -> ${targetStatus} (Override: ${overrideReason.trim()})`
+        : `${previous} -> ${targetStatus} (All blocking gates satisfied)`,
+      timestamp: new Date(),
+    });
+
+    await release.save();
+    res.json({
+      ...release.toJSON(),
+      incidents,
+      gateEvaluation,
+    });
   })
 );
 
@@ -196,6 +304,15 @@ router.patch(
       throw new AppError('Release not found', 404);
     }
 
+    if (updates.status) {
+      release.auditLog.unshift({
+        actor: release.owner,
+        action: 'STATUS_UPDATED',
+        detail: `Status changed to ${updates.status}`,
+      });
+      await release.save();
+    }
+
     res.json(release.toJSON());
   })
 );
@@ -238,6 +355,11 @@ router.post(
       assignee: req.body.assignee || release.owner,
       updatedAt: new Date(),
     });
+    release.auditLog.unshift({
+      actor: req.body.assignee || release.owner,
+      action: 'CHECK_ADDED',
+      detail: req.body.label,
+    });
 
     await release.save();
     res.status(201).json(release.toJSON());
@@ -266,16 +388,15 @@ router.patch(
 
     if (req.body.completed !== undefined) {
       item.completed = Boolean(req.body.completed);
+      release.auditLog.unshift({
+        actor: item.assignee || release.owner,
+        action: item.completed ? 'CHECK_PASSED' : 'CHECK_REOPENED',
+        detail: item.label,
+      });
     }
-    if (req.body.label !== undefined) {
-      item.label = req.body.label;
-    }
-    if (req.body.category !== undefined) {
-      item.category = req.body.category;
-    }
-    if (req.body.assignee !== undefined) {
-      item.assignee = req.body.assignee;
-    }
+    if (req.body.label !== undefined) item.label = req.body.label;
+    if (req.body.category !== undefined) item.category = req.body.category;
+    if (req.body.assignee !== undefined) item.assignee = req.body.assignee;
     item.updatedAt = new Date();
 
     await release.save();

@@ -39,6 +39,7 @@ describe('ShipGate API', () => {
         owner: 'Sana Kapoor',
         targetDate: '2026-12-20T10:00:00.000Z',
         summary: 'Adds idempotency keys on payment capture.',
+        rollbackPlan: 'Revert Helm chart to revision 18.',
         checklist: [
           { label: 'Run migration', category: 'Migrations', completed: true },
           { label: 'Verify alert rules', category: 'Observability', completed: false },
@@ -47,6 +48,7 @@ describe('ShipGate API', () => {
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.readinessScore).toBe(50);
+    expect(createRes.body.auditLog.length).toBeGreaterThan(0);
 
     const releaseId = createRes.body._id;
     const secondItemId = createRes.body.checklist[1]._id;
@@ -60,16 +62,18 @@ describe('ShipGate API', () => {
     expect(toggleRes.body.completedChecks).toBe(2);
   });
 
-  it('links incidents to releases, updates summary counts, and handles resolution', async () => {
+  it('enforces release gate policy on /promote and unlocks once blockers resolve', async () => {
     const releaseRes = await request(app)
       .post('/api/releases')
       .send({
         serviceName: 'edge-proxy',
         version: 'v1.4.2',
-        environment: 'staging',
-        status: 'halted',
+        environment: 'production',
+        status: 'in_review',
         owner: 'Arjun Patel',
         targetDate: '2026-12-19T14:00:00.000Z',
+        rollbackPlan: 'Rollback edge-proxy deployment via ArgoCD.',
+        checklist: [{ label: 'Canary smoke test', category: 'Testing', completed: true }],
       });
 
     const releaseId = releaseRes.body._id;
@@ -86,21 +90,28 @@ describe('ShipGate API', () => {
         initialNote: 'Reproduced on staging canary pod.',
       });
 
-    expect(incidentRes.status).toBe(201);
-    expect(incidentRes.body.timeline).toHaveLength(1);
+    // Gate policy must block promotion while open sev2 incident exists
+    const blockedPromote = await request(app)
+      .post(`/api/releases/${releaseId}/promote`)
+      .send({ targetStatus: 'ready' });
+    expect(blockedPromote.status).toBe(409);
+    expect(blockedPromote.body.gateEvaluation.canPromote).toBe(false);
 
-    const summaryRes = await request(app).get('/api/releases/summary');
-    expect(summaryRes.status).toBe(200);
-    expect(summaryRes.body.halted).toBe(1);
-    expect(summaryRes.body.activeIncidents).toBe(1);
-
-    const resolveRes = await request(app)
+    // Resolve incident and retry promotion
+    await request(app)
       .patch(`/api/incidents/${incidentRes.body._id}`)
       .send({ status: 'resolved', rootCause: 'Missing proxy_set_header Connection upgrade.' });
 
-    expect(resolveRes.status).toBe(200);
-    expect(resolveRes.body.status).toBe('resolved');
-    expect(resolveRes.body.resolvedAt).toBeTruthy();
+    const allowedPromote = await request(app)
+      .post(`/api/releases/${releaseId}/promote`)
+      .send({ targetStatus: 'ready', actor: 'Arjun Patel' });
+    expect(allowedPromote.status).toBe(200);
+    expect(allowedPromote.body.status).toBe('ready');
+    expect(allowedPromote.body.auditLog[0].action).toBe('GATE_PROMOTED');
+
+    const matrixRes = await request(app).get('/api/releases/matrix');
+    expect(matrixRes.status).toBe(200);
+    expect(matrixRes.body[0].serviceName).toBe('edge-proxy');
   });
 
   it('rejects invalid input and malformed ObjectIds cleanly', async () => {

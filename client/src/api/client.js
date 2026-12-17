@@ -19,6 +19,7 @@ async function requestJson(path, options = {}) {
 export const api = {
   getHealth: () => requestJson('/health'),
   getSummary: () => requestJson('/releases/summary'),
+  getMatrix: () => requestJson('/releases/matrix'),
   listReleases: (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return requestJson(`/releases${query ? `?${query}` : ''}`);
@@ -26,6 +27,8 @@ export const api = {
   getRelease: (id) => requestJson(`/releases/${id}`),
   createRelease: (data) =>
     requestJson('/releases', { method: 'POST', body: JSON.stringify(data) }),
+  promoteRelease: (id, data) =>
+    requestJson(`/releases/${id}/promote`, { method: 'POST', body: JSON.stringify(data) }),
   updateRelease: (id, data) =>
     requestJson(`/releases/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteRelease: (id) => requestJson(`/releases/${id}`, { method: 'DELETE' }),

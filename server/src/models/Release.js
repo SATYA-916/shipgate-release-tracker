@@ -45,6 +45,16 @@ const checklistItemSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const auditEntrySchema = new mongoose.Schema(
+  {
+    actor: { type: String, trim: true, default: 'System', maxlength: 60 },
+    action: { type: String, required: true, trim: true, maxlength: 80 },
+    detail: { type: String, trim: true, default: '', maxlength: 300 },
+    timestamp: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
 const releaseSchema = new mongoose.Schema(
   {
     serviceName: {
@@ -105,6 +115,10 @@ const releaseSchema = new mongoose.Schema(
     },
     checklist: {
       type: [checklistItemSchema],
+      default: [],
+    },
+    auditLog: {
+      type: [auditEntrySchema],
       default: [],
     },
   },
