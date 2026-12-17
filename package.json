@@ -1,0 +1,16 @@
+{
+  "name": "shipgate-release-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ShipGate — Release & Incident Readiness Tracker (MERN Stack)",
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "seed": "npm --prefix server run seed",
+    "test": "npm --prefix server test",
+    "build": "npm --prefix client run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
