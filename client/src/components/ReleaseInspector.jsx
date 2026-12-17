@@ -30,11 +30,17 @@ export default function ReleaseInspector({
           <h2>Release Inspector</h2>
         </div>
         <div className="empty-state">
-          Select a release from the queue to inspect its checklist, rollback plan, and linked incidents.
+          Select a release from the queue to inspect its readiness gate, rollback runbook, and linked incidents.
         </div>
       </div>
     );
   }
+
+  const categorySummary = CATEGORIES.map((cat) => {
+    const items = release.checklist.filter((i) => i.category === cat);
+    const done = items.filter((i) => i.completed).length;
+    return { cat, total: items.length, done };
+  }).filter((row) => row.total > 0);
 
   async function handleAddCheck(e) {
     e.preventDefault();
@@ -55,13 +61,11 @@ export default function ReleaseInspector({
   return (
     <div className="panel">
       <div className="panel-header">
-        <div>
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>{release.serviceName}</span>
-            <span className="mono-tag">{release.version}</span>
-            {release.commitSha && <span className="mono-tag">@{release.commitSha}</span>}
-          </h2>
-        </div>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span>{release.serviceName}</span>
+          <span className="mono-tag">{release.version}</span>
+          {release.commitSha && <span className="mono-tag">@{release.commitSha}</span>}
+        </h2>
         <button
           type="button"
           className="btn btn-danger btn-sm"
@@ -73,7 +77,7 @@ export default function ReleaseInspector({
       </div>
 
       <div className="inspector-body">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+        <div className="gate-banner">
           <div>
             <div className="section-label">Release Gate Status</div>
             <select
@@ -91,13 +95,31 @@ export default function ReleaseInspector({
           </div>
           <div style={{ textAlign: 'right' }}>
             <div className="section-label">Readiness Score</div>
-            <div style={{ fontSize: '20px', fontWeight: 700 }}>{release.readinessScore}%</div>
+            <div style={{ fontSize: '24px', fontWeight: 700, lineHeight: 1.1 }}>
+              {release.readinessScore}%
+            </div>
           </div>
         </div>
 
+        {categorySummary.length > 0 && (
+          <div>
+            <div className="section-label">Gate Coverage by Category</div>
+            <div className="cat-pills">
+              {categorySummary.map((row) => (
+                <span
+                  key={row.cat}
+                  className={`cat-pill ${row.done === row.total ? 'done' : ''}`}
+                >
+                  {row.cat}: {row.done}/{row.total}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {release.rollbackPlan && (
           <div>
-            <div className="section-label">Rollback Plan</div>
+            <div className="section-label">Rollback Runbook</div>
             <div className="callout-box">{release.rollbackPlan}</div>
           </div>
         )}

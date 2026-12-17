@@ -10,6 +10,7 @@ import IncidentModal from './components/IncidentModal';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('releases');
+  const [health, setHealth] = useState(null);
   const [summary, setSummary] = useState(null);
   const [releases, setReleases] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -42,7 +43,8 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const [summaryData, releaseData, incidentData] = await Promise.all([
+      const [healthData, summaryData, releaseData, incidentData] = await Promise.all([
+        api.getHealth().catch(() => null),
         api.getSummary(),
         api.listReleases({
           environment: envFilter,
@@ -52,6 +54,7 @@ export default function App() {
         api.listIncidents({ search }),
       ]);
 
+      if (healthData) setHealth(healthData);
       setSummary(summaryData);
       setReleases(releaseData);
       setIncidents(incidentData);
@@ -130,148 +133,160 @@ export default function App() {
     await refreshAll();
   }
 
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">SG</div>
-          <div>
-            <h1>ShipGate</h1>
-            <p>Release readiness gates, rollback plans, and incident triage</p>
-          </div>
-        </div>
+  const dbOnline = health?.database === 'connected';
 
-        <div className="topbar-actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setShowIncidentModal(true)}
-          >
-            <ShieldAlert size={15} /> Log Incident
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setShowReleaseModal(true)}
-          >
-            <Plus size={15} /> New Release
-          </button>
+  return (
+    <>
+      <header className="nav-banner">
+        <div className="nav-inner">
+          <div className="brand">
+            <div className="brand-mark">SG</div>
+            <div>
+              <h1>
+                <span>ShipGate</span>
+                <span className={`health-pill ${dbOnline ? '' : 'pending'}`}>
+                  <span className="health-dot" />
+                  {dbOnline ? 'MongoDB Connected' : 'Connecting API...'}
+                </span>
+              </h1>
+              <p>Release readiness control plane, rollback runbooks &amp; incident triage</p>
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-nav"
+              onClick={() => setShowIncidentModal(true)}
+            >
+              <ShieldAlert size={15} /> Log Incident
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowReleaseModal(true)}
+            >
+              <Plus size={15} /> New Release
+            </button>
+          </div>
         </div>
       </header>
 
-      <SummaryStrip summary={summary} />
+      <div className="app-shell">
+        <SummaryStrip summary={summary} />
 
-      {error && (
-        <div className="alert-banner" role="alert">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-            <AlertCircle size={16} /> {error}
-          </span>
-          <button type="button" className="btn btn-sm" onClick={refreshAll}>
-            Retry
-          </button>
+        {error && (
+          <div className="alert-banner" role="alert">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <AlertCircle size={16} /> {error}
+            </span>
+            <button type="button" className="btn btn-sm" onClick={refreshAll}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        <div className="toolbar">
+          <div className="tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'releases'}
+              className={`tab ${activeTab === 'releases' ? 'active' : ''}`}
+              onClick={() => setActiveTab('releases')}
+            >
+              Releases ({releases.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'incidents'}
+              className={`tab ${activeTab === 'incidents' ? 'active' : ''}`}
+              onClick={() => setActiveTab('incidents')}
+            >
+              Incidents ({incidents.length})
+            </button>
+          </div>
+
+          <div className="filters">
+            <input
+              type="search"
+              className="input"
+              placeholder="Search service, owner, or version..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {activeTab === 'releases' && (
+              <>
+                <select
+                  aria-label="Filter by environment"
+                  className="select"
+                  value={envFilter}
+                  onChange={(e) => setEnvFilter(e.target.value)}
+                >
+                  <option value="all">All environments</option>
+                  <option value="staging">Staging</option>
+                  <option value="production">Production</option>
+                </select>
+                <select
+                  aria-label="Filter by status"
+                  className="select"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="draft">Draft</option>
+                  <option value="in_review">In Review</option>
+                  <option value="ready">Ready</option>
+                  <option value="shipped">Shipped</option>
+                  <option value="halted">Halted</option>
+                </select>
+              </>
+            )}
+          </div>
         </div>
-      )}
 
-      <div className="toolbar">
-        <div className="tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'releases'}
-            className={`tab ${activeTab === 'releases' ? 'active' : ''}`}
-            onClick={() => setActiveTab('releases')}
-          >
-            Releases ({releases.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'incidents'}
-            className={`tab ${activeTab === 'incidents' ? 'active' : ''}`}
-            onClick={() => setActiveTab('incidents')}
-          >
-            Incidents ({incidents.length})
-          </button>
-        </div>
-
-        <div className="filters">
-          <input
-            type="search"
-            className="input"
-            placeholder="Search service, owner, or version..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {activeTab === 'releases' && (
-            <>
-              <select
-                aria-label="Filter by environment"
-                className="select"
-                value={envFilter}
-                onChange={(e) => setEnvFilter(e.target.value)}
-              >
-                <option value="all">All environments</option>
-                <option value="staging">Staging</option>
-                <option value="production">Production</option>
-              </select>
-              <select
-                aria-label="Filter by status"
-                className="select"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="all">All statuses</option>
-                <option value="draft">Draft</option>
-                <option value="in_review">In Review</option>
-                <option value="ready">Ready</option>
-                <option value="shipped">Shipped</option>
-                <option value="halted">Halted</option>
-              </select>
-            </>
-          )}
-        </div>
-      </div>
-
-      {activeTab === 'releases' ? (
-        <div className="workspace-grid">
-          <ReleaseList
-            releases={releases}
-            selectedId={selectedId}
-            onSelect={handleSelectRelease}
+        {activeTab === 'releases' ? (
+          <div className="workspace-grid">
+            <ReleaseList
+              releases={releases}
+              selectedId={selectedId}
+              onSelect={handleSelectRelease}
+              loading={loading}
+            />
+            <ReleaseInspector
+              release={selectedRelease}
+              onStatusChange={handleStatusChange}
+              onToggleCheck={handleToggleCheck}
+              onAddCheck={handleAddCheck}
+              onDeleteCheck={handleDeleteCheck}
+              onDeleteRelease={handleDeleteRelease}
+            />
+          </div>
+        ) : (
+          <IncidentList
+            incidents={incidents}
             loading={loading}
+            onUpdateStatus={handleUpdateIncidentStatus}
+            onAddNote={handleAddIncidentNote}
+            onDeleteIncident={handleDeleteIncident}
           />
-          <ReleaseInspector
-            release={selectedRelease}
-            onStatusChange={handleStatusChange}
-            onToggleCheck={handleToggleCheck}
-            onAddCheck={handleAddCheck}
-            onDeleteCheck={handleDeleteCheck}
-            onDeleteRelease={handleDeleteRelease}
-          />
-        </div>
-      ) : (
-        <IncidentList
-          incidents={incidents}
-          loading={loading}
-          onUpdateStatus={handleUpdateIncidentStatus}
-          onAddNote={handleAddIncidentNote}
-          onDeleteIncident={handleDeleteIncident}
-        />
-      )}
+        )}
 
-      {showReleaseModal && (
-        <ReleaseModal
-          onClose={() => setShowReleaseModal(false)}
-          onSubmit={handleCreateRelease}
-        />
-      )}
-      {showIncidentModal && (
-        <IncidentModal
-          releases={releases}
-          onClose={() => setShowIncidentModal(false)}
-          onSubmit={handleCreateIncident}
-        />
-      )}
-    </div>
+        {showReleaseModal && (
+          <ReleaseModal
+            onClose={() => setShowReleaseModal(false)}
+            onSubmit={handleCreateRelease}
+          />
+        )}
+        {showIncidentModal && (
+          <IncidentModal
+            releases={releases}
+            onClose={() => setShowIncidentModal(false)}
+            onSubmit={handleCreateIncident}
+          />
+        )}
+      </div>
+    </>
   );
 }

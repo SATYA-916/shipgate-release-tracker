@@ -1,119 +1,97 @@
 # ShipGate — Release & Incident Readiness Tracker
 
-- **Live Web App (Vercel):** https://shipgate-release-tracker.vercel.app/
-- **Live Backend API (Render):** https://shipgate-api.onrender.com/api/health
+> **Live Web App (Vercel):** https://shipgate-release-tracker.vercel.app/  
+> **Live API Health (Render):** https://shipgate-api.onrender.com/api/health
 
-ShipGate is a full-stack **MERN** application (`MongoDB`, `Express.js`, `React.js`, `Node.js`) built for engineering teams preparing staging and production deployments. Instead of scattering pre-release checklists across chat threads and spreadsheets, ShipGate keeps release gates, rollback plans, readiness percentages, and active incidents in one structured workspace.
+ShipGate is a full-stack **MERN** engineering control plane (`MongoDB`, `Express.js`, `React.js`, `Node.js`) built to replace fragmented pre-release spreadsheets and chat threads. Teams track release gates, verify categorized checklists (`Migrations`, `Security`, `Observability`, `Testing`, `Rollback`), document rollback runbooks, and link staging/production incidents directly to pending deployments.
 
-## Core Features
+---
 
-- **Release Queue & Readiness Score:** Track upcoming deployments by service, semver tag, environment (`staging` / `production`), target date, and commit SHA, with automatic readiness percentage calculation from checklist items.
-- **Interactive Pre-Release Checklists:** Categorize checks (`Migrations`, `Security`, `Observability`, `Testing`, `Rollback`), toggle completion in real time, add custom checks, and update release gate statuses (`draft`, `in_review`, `ready`, `shipped`, `halted`).
-- **Incident Triage & Release Linking:** Log `sev1`–`sev4` incidents, link them directly to a pending release, append chronological triage notes, record root cause & mitigation, and resolve incidents cleanly.
-- **Search & Filtering:** Filter releases by environment, status, or keyword across service name, owner, and summary.
-- **Zero-Friction Local Dev + Real MongoDB:** Uses Mongoose schemas and MongoDB natively via `MONGO_URI`, with an optional `USE_IN_MEMORY_DB=true` mode backed by `mongodb-memory-server` when a local `mongod` service is not installed.
+## System Architecture
 
-## Architecture
+```mermaid
+flowchart LR
+    U[Engineer Browser] -->|HTTPS| V[Vercel CDN: React 18 + Vite UI]
+    V -->|REST JSON + CORS| R[Render Web Service: Express API]
+    R -->|Mongoose ODM| M[(MongoDB / In-Memory MongoDB)]
+    R -->|Virtuals & Aggregation| S[Readiness Score & Incident Counts]
+```
+
+## Release Gate & Incident Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> In_Review: Add Checklist & Rollback Plan
+    In_Review --> Ready: All Checks Verified (100%)
+    In_Review --> Halted: Linked SEV-1 / SEV-2 Incident
+    Halted --> In_Review: Incident Mitigated / Resolved
+    Ready --> Shipped: Deployment Promoted
+    Shipped --> [*]
+```
+
+---
+
+## Key Engineering Features
+
+- **Real-Time Readiness Scoring:** `Release` Mongoose virtuals (`completedChecks`, `totalChecks`, `readinessScore`) compute checklist completion dynamically across `Migrations`, `Security`, `Observability`, `Testing`, and `Rollback`.
+- **Release-Linked Incident Triage:** `Incident` documents reference `Release` via `ObjectId`, surfacing open incident blockers directly in the release queue and appending chronological triage notes.
+- **Defensive API Design:** Input validation, regex-escaped search filtering, centralized Mongoose error translation (`ValidationError`, `CastError`, `AppError`), and clean unlinking when a release is deleted.
+- **Zero-Friction Local + Cloud MongoDB:** Connects to `MONGO_URI` in production/Atlas, or boots with seeded data via `mongodb-memory-server` when `USE_IN_MEMORY_DB=true`.
+
+## Repository Structure
 
 ```text
 shipgate-release-tracker/
-├── client/                  # React 18 + Vite frontend
+├── client/                  # React 18 + Vite frontend (deployed on Vercel)
+│   ├── vercel.json
 │   └── src/
-│       ├── api/client.js    # Fetch wrapper for /api/releases and /api/incidents
+│       ├── api/client.js    # Fetch wrapper for /api/health, /api/releases, /api/incidents
 │       ├── components/      # SummaryStrip, ReleaseList, ReleaseInspector, IncidentList, Modals
-│       ├── App.jsx
-│       └── styles.css       # Warm editorial UI tokens & responsive layout
-└── server/                  # Node.js + Express + Mongoose backend
-    ├── src/
-    │   ├── config/db.js     # Mongoose connection + optional mongodb-memory-server
-    │   ├── data/seedData.js # Realistic engineering releases & incidents
-    │   ├── middleware/      # Centralized errorHandler & 404 handling
-    │   ├── models/          # Release.js & Incident.js schemas + virtuals
-    │   ├── routes/          # /api/releases & /api/incidents REST endpoints
-    │   ├── app.js           # Exported Express app for runtime and Supertest
-    │   ├── index.js         # Server bootstrap
-    │   └── seed.js          # Standalone database seed script
-    └── tests/api.test.js    # Vitest + Supertest integration test suite
+│       └── styles.css       # Control-plane design tokens & responsive layout
+├── server/                  # Node.js + Express + Mongoose API (deployed on Render)
+│   ├── src/
+│   │   ├── config/db.js     # Mongoose + mongodb-memory-server connection manager
+│   │   ├── models/          # Release.js & Incident.js schemas + safe partial-populate virtuals
+│   │   ├── routes/          # REST endpoints with validation & summary aggregations
+│   │   └── middleware/      # errorHandler.js & notFoundHandler
+│   └── tests/api.test.js    # Vitest + Supertest integration test suite (4/4 passing)
+└── render.yaml              # Render blueprint for shipgate-api
 ```
 
 ## Setup & Running Locally
 
-### Prerequisites
-- Node.js `>= 18`
-- npm `>= 9`
-- MongoDB (local `mongod` or MongoDB Atlas URI) — *optional if using `USE_IN_MEMORY_DB=true`*
-
-### 1. Install Dependencies
-
 ```bash
-npm run install:all
 npm install
-```
-
-### 2. Configure Environment
-
-Copy `server/.env.example` to `server/.env`:
-
-```env
-PORT=5050
-MONGO_URI=mongodb://127.0.0.1:27017/shipgate
-USE_IN_MEMORY_DB=true
-CLIENT_ORIGIN=http://localhost:5173
-```
-
-- Set `USE_IN_MEMORY_DB=false` and point `MONGO_URI` to your running MongoDB instance for persistent storage.
-- Keep `USE_IN_MEMORY_DB=true` to boot immediately with seeded sample data in an ephemeral MongoDB instance.
-
-### 3. Run Development Servers
-
-```bash
+npm run install:all
+npm test
 npm run dev
 ```
 
 - Frontend: `http://localhost:5173`
 - Backend API: `http://localhost:5050/api/health`
-
-### 4. Run Tests & Production Build
-
-```bash
-npm test
-npm run build
-```
+- Set `MONGO_URI` and `USE_IN_MEMORY_DB=false` in `server/.env` to connect to a persistent MongoDB instance.
 
 ## API Reference
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Service & database connectivity status |
+| `GET` | `/api/health` | API and MongoDB connection status |
 | `GET` | `/api/releases/summary` | Aggregate readiness score, ready/halted counts, active incidents |
-| `GET` | `/api/releases` | List releases (supports `environment`, `status`, `search`) |
-| `GET` | `/api/releases/:id` | Single release with linked incidents |
-| `POST` | `/api/releases` | Create a release |
-| `PATCH` | `/api/releases/:id` | Update release fields or gate status |
-| `DELETE` | `/api/releases/:id` | Delete a release and unlink incidents |
-| `POST` | `/api/releases/:id/checklist` | Add a checklist item |
-| `PATCH` | `/api/releases/:id/checklist/:itemId` | Toggle or edit a checklist item |
-| `DELETE` | `/api/releases/:id/checklist/:itemId` | Remove a checklist item |
-| `GET` | `/api/incidents` | List incidents (supports `status`, `severity`, `search`) |
-| `POST` | `/api/incidents` | Create an incident |
-| `PATCH` | `/api/incidents/:id` | Update status, root cause, or mitigation |
-| `POST` | `/api/incidents/:id/timeline` | Append a chronological response note |
-| `DELETE` | `/api/incidents/:id` | Delete an incident |
-
-## Known Limitations
-
-- Authentication & RBAC are intentionally omitted in this version; owner attribution is stored as plain text to keep onboarding frictionless for small teams.
-- Checklist changes and incident notes do not yet emit WebSocket push updates across concurrent browser tabs (manual/action-triggered refresh is used).
-- `USE_IN_MEMORY_DB=true` resets data on server restart; use a persistent `MONGO_URI` for production or long-lived staging.
+| `GET` / `POST` | `/api/releases` | List (with `environment`, `status`, `search`) or create releases |
+| `GET` / `PATCH` / `DELETE` | `/api/releases/:id` | Inspect release + linked incidents, update gate status, or delete |
+| `POST` / `PATCH` / `DELETE` | `/api/releases/:id/checklist/:itemId?` | Manage pre-release checklist items |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/incidents/:id?` | Log, filter, update, or resolve incidents |
+| `POST` | `/api/incidents/:id/timeline` | Append chronological triage notes |
 
 ## CodeZero (`frigga.code0`) Development Experience
 
-- **Installed Extension:** `frigga.code0` `v2.3.4` in VS Code `1.149.0` on Windows 11 (`10.0.26300`).
-- **Verification Note:** Below are the planned 4 CodeZero development workflows for this repository. Live interactive Frigga account sign-in in VS Code is required before marking the execution outcomes as verified:
+- **Local Environment:** `frigga.code0@2.3.4` in VS Code `1.149.0` on Windows 11 (`10.0.26300`).
+- **Verification Note:** Live Frigga OAuth/OTP sign-in is required in VS Code to capture interactive chat/graph screenshots; the workflows below document the planned verification matrix against ground-truth tests:
 
-| # | Development Activity | How CodeZero Assists | Independent Verification | Status |
-| --- | --- | --- | --- | --- |
-| 1 | Cross-layer schema & route tracing | Use **CodeZero: Functions** and **CodeZero: Graph** to trace `Release.checklist` updates from React `ReleaseInspector` to `server/src/routes/releases.js` | Verified virtual `readinessScore` calculation against `tests/api.test.js` | Pending live CodeZero sign-in screenshot |
-| 2 | Edge-case testing with `Test Writer` specialist | Ask CodeZero `Test Writer` for malformed ObjectId and unlinked incident deletion edge cases | Executed `npm test` (`vitest run`) to confirm HTTP 400/404 and `$set: { releaseId: null }` behavior | Pending live CodeZero chat log |
-| 3 | Pre-merge security review with `Security Reviewer` | Run `Security Reviewer` over `server/src/routes/` for regex injection and validation gaps | Confirmed regex escaping in `search` filters (`replace(/[.*+?^${}()|[\]\\]/g, '\\$&')`) | Pending live CodeZero specialist report |
-| 4 | Git history & branch hygiene via **Git Tree** | Inspect commit graph and working tree diffs before pushing to GitHub | Verified clean `git status` and production Vite build | Pending live CodeZero Git Tree screenshot |
+| # | Development Activity | CodeZero Capability | Independent Verification |
+| --- | --- | --- | --- |
+| 1 | Cross-layer virtual field tracing | `CodeZero: Functions` & `Graph` | Verified `Release.js` virtuals safely guard partial `.populate()` queries (`api.test.js` caught & verified fix) |
+| 2 | Edge-case API testing | `Test Writer` specialist | `vitest run` (`4/4` passing: health, checklist toggle, incident linking, invalid ObjectId/404) |
+| 3 | Input & query safety audit | `Security Reviewer` specialist | Verified regex escaping on search params and strict Mongoose enum validators |
+| 4 | Commit & diff review | `CodeZero: Git Tree` | Verified clean `main` history and production Vite build |

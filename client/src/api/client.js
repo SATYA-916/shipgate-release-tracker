@@ -17,6 +17,7 @@ async function requestJson(path, options = {}) {
 }
 
 export const api = {
+  getHealth: () => requestJson('/health'),
   getSummary: () => requestJson('/releases/summary'),
   listReleases: (params = {}) => {
     const query = new URLSearchParams(params).toString();
