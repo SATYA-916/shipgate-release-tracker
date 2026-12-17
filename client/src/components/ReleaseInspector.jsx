@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { CheckCircle2, Download, Plus, ShieldCheck, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Pencil, Plus, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 
 const CATEGORIES = ['Testing', 'Migrations', 'Security', 'Observability', 'Rollback'];
 
 export default function ReleaseInspector({
   release,
+  onEdit,
   onPromote,
   onToggleCheck,
   onAddCheck,
@@ -91,6 +92,9 @@ export default function ReleaseInspector({
           {release.commitSha && <span className="mono-tag">@{release.commitSha}</span>}
         </h2>
         <div style={{ display: 'flex', gap: '6px' }}>
+          <button type="button" className="btn btn-sm" onClick={() => onEdit(release)}>
+            <Pencil size={13} /> Edit
+          </button>
           <button type="button" className="btn btn-sm" onClick={exportSignOff}>
             <Download size={13} /> Sign-Off .MD
           </button>

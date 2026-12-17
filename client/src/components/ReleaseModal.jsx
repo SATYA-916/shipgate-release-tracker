@@ -6,18 +6,21 @@ const DEFAULT_CHECKLIST_PRESET = [
   { label: 'Confirm alert dashboards and error budgets', category: 'Observability', completed: false },
 ];
 
-export default function ReleaseModal({ onClose, onSubmit }) {
+export default function ReleaseModal({ initialRelease = null, onClose, onSubmit }) {
+  const isEditing = Boolean(initialRelease);
   const [form, setForm] = useState({
-    serviceName: '',
-    version: '',
-    environment: 'staging',
-    status: 'draft',
-    owner: '',
-    targetDate: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
-    commitSha: '',
-    summary: '',
-    rollbackPlan: '',
-    useDefaultChecklist: true,
+    serviceName: initialRelease?.serviceName || '',
+    version: initialRelease?.version || '',
+    environment: initialRelease?.environment || 'staging',
+    status: initialRelease?.status || 'draft',
+    owner: initialRelease?.owner || '',
+    targetDate: initialRelease?.targetDate
+      ? new Date(initialRelease.targetDate).toISOString().slice(0, 16)
+      : new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+    commitSha: initialRelease?.commitSha || '',
+    summary: initialRelease?.summary || '',
+    rollbackPlan: initialRelease?.rollbackPlan || '',
+    useDefaultChecklist: !isEditing,
   });
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -27,7 +30,7 @@ export default function ReleaseModal({ onClose, onSubmit }) {
     setError('');
     setSubmitting(true);
     try {
-      await onSubmit({
+      const payload = {
         serviceName: form.serviceName.trim(),
         version: form.version.trim(),
         environment: form.environment,
@@ -37,13 +40,16 @@ export default function ReleaseModal({ onClose, onSubmit }) {
         commitSha: form.commitSha.trim(),
         summary: form.summary.trim(),
         rollbackPlan: form.rollbackPlan.trim(),
-        checklist: form.useDefaultChecklist
+      };
+      if (!isEditing) {
+        payload.checklist = form.useDefaultChecklist
           ? DEFAULT_CHECKLIST_PRESET.map((item) => ({
               ...item,
               assignee: form.owner.trim() || 'Unassigned',
             }))
-          : [],
-      });
+          : [];
+      }
+      await onSubmit(payload);
       onClose();
     } catch (err) {
       setError(err.message);
@@ -55,7 +61,9 @@ export default function ReleaseModal({ onClose, onSubmit }) {
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="release-modal-title">
       <div className="modal">
-        <h3 id="release-modal-title">Schedule New Release</h3>
+        <h3 id="release-modal-title">
+          {isEditing ? `Edit ${initialRelease.serviceName} ${initialRelease.version}` : 'Schedule New Release'}
+        </h3>
         {error && <div className="alert-banner">{error}</div>}
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
@@ -97,7 +105,7 @@ export default function ReleaseModal({ onClose, onSubmit }) {
             </div>
 
             <div className="field">
-              <label htmlFor="rel-status">Initial Status</label>
+              <label htmlFor="rel-status">Status</label>
               <select
                 id="rel-status"
                 className="select"
@@ -107,6 +115,8 @@ export default function ReleaseModal({ onClose, onSubmit }) {
                 <option value="draft">Draft</option>
                 <option value="in_review">In Review</option>
                 <option value="ready">Ready</option>
+                <option value="shipped">Shipped</option>
+                <option value="halted">Halted</option>
               </select>
             </div>
 
@@ -169,16 +179,18 @@ export default function ReleaseModal({ onClose, onSubmit }) {
               />
             </div>
 
-            <div className="field full">
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={form.useDefaultChecklist}
-                  onChange={(e) => setForm({ ...form, useDefaultChecklist: e.target.checked })}
-                />
-                <span>Include standard 3-item readiness checklist</span>
-              </label>
-            </div>
+            {!isEditing && (
+              <div className="field full">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={form.useDefaultChecklist}
+                    onChange={(e) => setForm({ ...form, useDefaultChecklist: e.target.checked })}
+                  />
+                  <span>Include standard 3-item readiness checklist</span>
+                </label>
+              </div>
+            )}
           </div>
 
           <div className="modal-footer">
@@ -186,7 +198,7 @@ export default function ReleaseModal({ onClose, onSubmit }) {
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Creating...' : 'Create Release'}
+              {submitting ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Release'}
             </button>
           </div>
         </form>

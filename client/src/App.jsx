@@ -26,6 +26,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showReleaseModal, setShowReleaseModal] = useState(false);
+  const [editingRelease, setEditingRelease] = useState(null);
   const [showIncidentModal, setShowIncidentModal] = useState(false);
 
   const loadSelectedRelease = useCallback(async (id) => {
@@ -89,6 +90,12 @@ export default function App() {
   async function handleCreateRelease(payload) {
     const created = await api.createRelease(payload);
     setSelectedId(created._id);
+    await refreshAll();
+  }
+
+  async function handleEditRelease(payload) {
+    await api.updateRelease(editingRelease._id, payload);
+    setEditingRelease(null);
     await refreshAll();
   }
 
@@ -294,6 +301,7 @@ export default function App() {
             />
             <ReleaseInspector
               release={selectedRelease}
+              onEdit={(rel) => setEditingRelease(rel)}
               onPromote={handlePromote}
               onToggleCheck={handleToggleCheck}
               onAddCheck={handleAddCheck}
@@ -321,6 +329,13 @@ export default function App() {
           <ReleaseModal
             onClose={() => setShowReleaseModal(false)}
             onSubmit={handleCreateRelease}
+          />
+        )}
+        {editingRelease && (
+          <ReleaseModal
+            initialRelease={editingRelease}
+            onClose={() => setEditingRelease(null)}
+            onSubmit={handleEditRelease}
           />
         )}
         {showIncidentModal && (
