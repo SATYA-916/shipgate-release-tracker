@@ -1,5 +1,8 @@
 # ShipGate — Release & Incident Readiness Tracker
 
+- **Live Web App (Vercel):** https://shipgate-release-tracker.vercel.app/
+- **Live Backend API (Render):** https://shipgate-api.onrender.com/api/health
+
 ShipGate is a full-stack **MERN** application (`MongoDB`, `Express.js`, `React.js`, `Node.js`) built for engineering teams preparing staging and production deployments. Instead of scattering pre-release checklists across chat threads and spreadsheets, ShipGate keeps release gates, rollback plans, readiness percentages, and active incidents in one structured workspace.
 
 ## Core Features
