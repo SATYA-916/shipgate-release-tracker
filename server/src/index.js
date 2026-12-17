@@ -21,20 +21,25 @@ async function ensureInitialSeed() {
 }
 
 async function startServer() {
-  const connection = await connectDatabase({
-    mongoUri: process.env.MONGO_URI,
-    useInMemory: USE_IN_MEMORY_DB,
-  });
-  console.log(`Database connected (${connection.mode})`);
-
-  if (connection.mode === 'memory') {
-    await ensureInitialSeed();
-  }
-
   const app = createApp({ clientOrigin: process.env.CLIENT_ORIGIN });
-  const server = app.listen(PORT, () => {
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`ShipGate API listening on http://localhost:${PORT}`);
   });
+
+  try {
+    const connection = await connectDatabase({
+      mongoUri: process.env.MONGO_URI,
+      useInMemory: USE_IN_MEMORY_DB,
+    });
+    console.log(`Database connected (${connection.mode})`);
+
+    if (connection.mode === 'memory' || process.env.AUTO_SEED_EMPTY === 'true') {
+      await ensureInitialSeed();
+    }
+  } catch (err) {
+    console.error('Database initialization error:', err);
+  }
 
   const shutdown = async () => {
     server.close(async () => {
